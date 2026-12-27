@@ -2,15 +2,17 @@
 
 ## Discovery
 
-Linux uses `lsblk -d -n -o KNAME,TYPE` and selects disk entries. If the command fails or is unavailable, the adapter searches sysfs for common disk names. FreeBSD uses `sysctl -n kern.disks` and recognizes common disk device names. The optional `--midclt` mode uses `midclt call disk.query` and fails explicitly if the requested inventory is unavailable or invalid.
+Linux uses `lsblk -d -n -o KNAME,TYPE` and selects disk entries. If the command fails or is unavailable, the adapter searches sysfs for common disk names. FreeBSD uses `sysctl -n kern.disks` and recognizes common disk device names. macOS uses `diskutil list -plist physical` and `diskutil info -plist` for each whole disk. Optical and virtual devices are filtered out. The optional `--midclt` mode uses `midclt call disk.query` and fails explicitly if the requested inventory is unavailable or invalid.
 
 Inventory can include virtual disks. Device types are best-effort labels, and controller or bridge support varies.
 
 ## Evidence collection
 
-The audit runs `smartctl -i -j` once per device. If JSON is unavailable, it attempts the text form `smartctl -i`. The SMART exit bitmask is retained in the evidence. Identity collection errors produce a partial-scan exit code. Commands have a ten-second timeout.
+The audit runs `smartctl -i -j` once per device when available. If JSON is unavailable, it attempts the text form `smartctl -i`. The SMART exit bitmask is retained in the evidence. Identity collection errors produce a partial-scan exit code. Commands have a ten-second timeout.
 
-Linux reads `/sys/block/<name>/queue/zoned` where available. Other platforms currently report an unknown zone model. The optional `--probe-zones` command requests a single read-only report using `sg_rep_zones`. Report success does not establish a host-managed zone model.
+On macOS, inventory can run without `smartctl`. A `diskutil` device model can be used when provided. Its media name is displayed separately because it may describe an enclosure. Missing `smartctl` is reported in the record's warnings and does not by itself make a macOS scan partial.
+
+Linux reads `/sys/block/<name>/queue/zoned` where available. macOS and FreeBSD currently report an unknown zone model. The optional `--probe-zones` command requests a single read-only report using `sg_rep_zones`. Report success does not establish a host-managed zone model.
 
 ## Classification
 
@@ -22,4 +24,4 @@ The zone model and recording technology are independent fields. In particular, `
 
 The audit issues identity and optional zone-report commands only. Queries may wake disks. It never performs write benchmarks, self-tests or zone resets. Seek manufacturer specifications for unknown models. Do not run destructive write tests on disks containing data or in production pools.
 
-Model evidence may vary by revision, and bridges can hide device identity. The current model database is only partially sourced. Real-hardware validation remains necessary for Linux, FreeBSD and TrueNAS targets.
+Model evidence may vary by revision, and bridges can hide device identity. The current model database is only partially sourced. Real-hardware validation remains necessary for Linux, FreeBSD and TrueNAS targets and for macOS SMART identification.

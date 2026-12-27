@@ -1,10 +1,10 @@
 # smr-disk-audit
 
-A read-only disk inventory and SMR evidence audit for Linux, FreeBSD and TrueNAS. The shared engine separates the device's exposed zone model from evidence about its recording technology.
+A read-only disk inventory and SMR evidence audit for macOS, Linux, FreeBSD and TrueNAS. The shared engine separates the device's exposed zone model from evidence about its recording technology.
 
 ## Quick start
 
-Requirements are Python 3.8+ and `smartctl` from smartmontools. Linux uses `lsblk` when available and can fall back to sysfs. FreeBSD uses `sysctl`. The optional TrueNAS mode requires `midclt`.
+Requirements are Python 3.8+ and `smartctl` from smartmontools. On macOS, `smartctl` is optional and `diskutil` provides inventory. Linux uses `lsblk` when available and can fall back to sysfs. FreeBSD uses `sysctl`. The optional TrueNAS mode requires `midclt`.
 
 ```bash
 ./smr-audit.sh
@@ -29,7 +29,20 @@ Diagnostics go to stderr. Exit codes are 0 for a completed scan, 1 for a partial
 
 ## Platform support
 
-Linux and FreeBSD discovery adapters and optional TrueNAS middleware integration are implemented. Linux reads the kernel's zone model when available. FreeBSD currently reports an unknown zone model unless another source is added. TrueNAS SCALE and CORE need validation on real appliances. Other operating systems are unsupported.
+macOS, Linux and FreeBSD discovery adapters and optional TrueNAS middleware integration are implemented. Linux reads the kernel's zone model when available. macOS and FreeBSD currently report an unknown zone model. TrueNAS SCALE and CORE need validation on real appliances. Other operating systems are unsupported.
+
+### macOS
+
+The adapter uses `diskutil list -plist physical` and `diskutil info -plist` to enumerate whole disks, excluding optical and virtual devices. It includes `media_name`, `bus_protocol` and `internal` in JSON records.
+
+For better model identification, install smartmontools if needed with [Homebrew](https://formulae.brew.sh/formula/smartmontools).
+
+```bash
+brew install smartmontools
+./smr-audit.sh --verbose
+```
+
+Without `smartctl`, inventory still works and reports unknown recording technology unless a device model is available from `diskutil`. Media names can identify an enclosure and are never used as model evidence. USB bridge support varies. Local macOS inventory was validated on one Mac without `smartctl`; SMART identification on macOS still needs hardware validation.
 
 `--midclt` requires a successful middleware inventory and does not silently fall back. The default uses the operating system's inventory.
 

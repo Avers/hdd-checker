@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -96,6 +97,48 @@ class ClassifierTests(unittest.TestCase):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_macos_physical_disks_and_optical_filter(self):
+        def run(args):
+            if "list" in args:
+                data = {"WholeDisks": ["disk0", "disk1", "disk2", "disk3"]}
+            else:
+                name = args[-1]
+                data = {
+                    "disk0": {"DeviceIdentifier": "disk0", "WholeDisk": True,
+                              "VirtualOrPhysical": "Physical", "MediaName": "Enclosure",
+                              "BusProtocol": "USB", "Internal": False},
+                    "disk1": {"DeviceIdentifier": "disk1", "OpticalMediaType": ""},
+                    "disk2": {"DeviceIdentifier": "disk2", "VirtualOrPhysical": "Virtual"},
+                    "disk3": {"DeviceIdentifier": "disk3", "WholeDisk": False},
+                }[name]
+            return result(out=plistlib.dumps(data).decode())
+        rows, source = audit.discover_macos(run)
+        self.assertEqual(list(rows), ["disk0"])
+        self.assertEqual(source, "macos.diskutil")
+        self.assertEqual(rows["disk0"]["media_name"], "Enclosure")
+
+    def test_macos_inventory_errors(self):
+        for reply in (result(out="not a plist"), result(out=plistlib.dumps({"WholeDisks": ["disk0s1"]}).decode()),
+                      audit.CommandResult("failed")):
+            with self.subTest(reply=reply), self.assertRaises(audit.AuditError):
+                audit.discover_macos(lambda _: reply)
+        replies = iter([result(out=plistlib.dumps({"WholeDisks": ["disk0"]}).decode()),
+                        audit.CommandResult("timeout")])
+        rows, _ = audit.discover_macos(lambda _: next(replies))
+        record, partial = audit.audit_device("disk0", "macos.diskutil", "Darwin",
+                                             audit.load_models(), rows["disk0"], smart_available=False)
+        self.assertTrue(partial)
+        self.assertIn("diskutil device information unavailable", record["warnings"])
+
+    def test_macos_media_name_is_not_model_evidence(self):
+        row = {"_info_status": "ok", "media_name": "ST2000DM008", "model": None}
+        record, partial = audit.audit_device("disk0", "macos.diskutil", "Darwin",
+                                             audit.load_models(), row, smart_available=False)
+        self.assertFalse(partial)
+        self.assertIsNone(record["model"])
+        self.assertEqual(record["recording_technology"], "unknown")
+        self.assertEqual(record["media_name"], "ST2000DM008")
+
     def test_command_timeout_and_missing_executable(self):
         timeout = audit.run_command([sys.executable, "-c", "import time; time.sleep(2)"], timeout=0.05)
         self.assertEqual(timeout.status, "timeout")
@@ -160,13 +203,22 @@ class CliTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         (self.root / "sitecustomize.py").write_text(
-            "import os, platform\nplatform.system = lambda: os.environ.get('TEST_OS', 'Linux')\n")
+            "import os, platform, shutil\nplatform.system = lambda: os.environ.get('TEST_OS', 'Linux')\n"
+            "original_which = shutil.which\n"
+            "shutil.which = lambda name, *a, **k: None if name == 'smartctl' and os.environ.get('TEST_NO_SMART') else original_which(name, *a, **k)\n")
         scripts = {
             "lsblk": "print(os.environ.get('TEST_DISKS', 'testdisk0 disk'))",
             "smartctl": "print(os.environ.get('TEST_SMART', '{\"model_name\":\"ST2000DM008\",\"serial_number\":\"S\"}')); sys.exit(int(os.environ.get('TEST_RC', '0')))",
             "midclt": "print(os.environ.get('TEST_MIDCLT', '[]')); sys.exit(int(os.environ.get('TEST_MIDCLT_RC', '0')))",
             "sysctl": "print(os.environ.get('TEST_FREEBSD', 'ada0'))",
             "sg_rep_zones": "print('Zone report')",
+            "diskutil": (
+                "import plistlib; "
+                "data = {'WholeDisks': ['disk0', 'disk1']} if 'list' in sys.argv else "
+                "({'DeviceIdentifier': 'disk0', 'MediaName': 'Enclosure', 'BusProtocol': 'USB'} "
+                "if sys.argv[-1] == 'disk0' else {'DeviceIdentifier': 'disk1', 'OpticalMediaType': ''}); "
+                "sys.stdout.buffer.write(plistlib.dumps(data))"
+            ),
         }
         for name, body in scripts.items():
             path = self.root / name
@@ -203,7 +255,7 @@ class CliTests(unittest.TestCase):
     def test_empty_and_fatal_json(self):
         proc = self.cli("--json", TEST_DISKS="")
         self.assertEqual((proc.returncode, json.loads(proc.stdout)), (0, []))
-        proc = self.cli("--json", TEST_OS="Darwin")
+        proc = self.cli("--json", TEST_OS="Windows")
         self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
         self.assertIn("Unsupported", proc.stderr)
         proc = self.cli("--json", "--invalid")
@@ -223,6 +275,18 @@ class CliTests(unittest.TestCase):
         proc = self.cli("--json", TEST_RC="4")
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(json.loads(proc.stdout)[0]["evidence"][0]["status"], "partial")
+
+    def test_macos_without_smartctl(self):
+        proc = self.cli("--json", TEST_OS="Darwin", TEST_NO_SMART="1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        rows = json.loads(proc.stdout)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["device"], "disk0")
+        self.assertEqual(rows[0]["discovery_source"], "macos.diskutil")
+        self.assertEqual(rows[0]["recording_technology"], "unknown")
+        self.assertEqual(rows[0]["media_name"], "Enclosure")
+        proc = self.cli("--json", "--midclt", TEST_OS="Darwin")
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
 
 
 if __name__ == "__main__":
