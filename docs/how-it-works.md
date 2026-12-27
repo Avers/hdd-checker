@@ -18,6 +18,8 @@ Linux reads `/sys/block/<name>/queue/zoned` where available. macOS and FreeBSD c
 
 The classifier compares a normalized model token with sourced entries in `lib/model_evidence.json`. It also checks the legacy candidate list. A sourced match yields the recording technology in the specification with medium confidence. A legacy match remains unknown with a possible-SMR warning.
 
+Entries can use `match: exact` to require the complete part number or `match: base` to allow a hyphenated hardware suffix. Source review dates describe document review and do not imply physical testing. Optional workload guidance is described in the [report guide](workload-reports.md).
+
 The zone model and recording technology are independent fields. In particular, `none` cannot distinguish CMR from drive-managed SMR. Unknown or failed probes remain unknown.
 
 For practical implications and examples of workloads where recording technology matters, see [Why SMR and CMR behave differently](why-smr-matters.md).

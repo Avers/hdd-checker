@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-27
+
+### Added
+- Workload-aware NAS guidance with `--workload nas|truenas-zfs|write-heavy|archive`
+- Standalone HTML reports with `--html PATH` and explicit overwrite protection
+- Sourced model evidence for additional Western Digital, Seagate and Toshiba drives
+- Model matching rules and source review dates in the evidence database
+
+### Changed
+- The sourced database now distinguishes exact part numbers from base-model matches
+
 ## [2.1.0] - 2026-12-27
 
 ### Added

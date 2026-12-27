@@ -1,17 +1,257 @@
 {
-  "schema_version": 1,
   "models": {
-    "ST2000DM005": {
-      "technology": "smr",
-      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3"
+    "HDWD240UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
     },
-    "ST2000DM008": {
-      "technology": "smr",
-      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3"
+    "HDWD260UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "HDWG440UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/wp/wp-content/uploads/2017/08/TOSHIBA_16046_DS_N300_GB_Screen.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "HDWG460UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/wp/wp-content/uploads/2017/08/TOSHIBA_16046_DS_N300_GB_Screen.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "HDWG480UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/wp/wp-content/uploads/2017/08/TOSHIBA_16046_DS_N300_GB_Screen.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "HDWG760UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/wp/wp-content/uploads/2017/08/TOSHIBA_16046_DS_N300_GB_Screen.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "HDWL110EZSTA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "HDWL110UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "HDWL110XZSTA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "HDWL120EZSTA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "HDWL120UZSVA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "HDWL120XZSTA": {
+      "manufacturer": "Toshiba",
+      "match": "exact",
+      "source": "https://www.toshiba-storage.com/about/press-center/use-of-shingled-magnetic-recording-smr-technology-in-toshiba-consumer-hard-drives/",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
     },
     "ST1000DM014": {
-      "technology": "smr",
-      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3"
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "ST2000DM005": {
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "ST2000DM008": {
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "ST2000VN004": {
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/files/www-content/datasheets/pdfs/ironwolf-16tb-DS1904-19-2110US-en_US.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "ST3000VN007": {
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/files/www-content/datasheets/pdfs/ironwolf-16tb-DS1904-19-2110US-en_US.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "ST4000VN008": {
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/files/www-content/datasheets/pdfs/ironwolf-16tb-DS1904-19-2110US-en_US.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "ST6000VN001": {
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/files/www-content/datasheets/pdfs/ironwolf-16tb-DS1904-19-2110US-en_US.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "ST8000VN004": {
+      "manufacturer": "Seagate",
+      "match": "base",
+      "source": "https://www.seagate.com/files/www-content/datasheets/pdfs/ironwolf-16tb-DS1904-19-2110US-en_US.pdf#page=3",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD100EFGX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD101EFBX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD120EFBX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD120EFGX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD20EFAX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://blog.westerndigital.com/wp-content/uploads/2020/07/WD_SMR_SKUs_vDS.pdf#page=1",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "WD20EFPX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD20EZAZ": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://blog.westerndigital.com/wp-content/uploads/2020/07/WD_SMR_SKUs_vDS.pdf#page=1",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "WD30EFAX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://blog.westerndigital.com/wp-content/uploads/2020/07/WD_SMR_SKUs_vDS.pdf#page=1",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "WD40EFAX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://blog.westerndigital.com/wp-content/uploads/2020/07/WD_SMR_SKUs_vDS.pdf#page=1",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "WD40EFPX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD60EFAX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://blog.westerndigital.com/wp-content/uploads/2020/07/WD_SMR_SKUs_vDS.pdf#page=1",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "WD60EFPX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD60EFZX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD60EZAZ": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://blog.westerndigital.com/wp-content/uploads/2020/07/WD_SMR_SKUs_vDS.pdf#page=1",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "smr"
+    },
+    "WD80EFPX": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
+    },
+    "WD80EFZZ": {
+      "manufacturer": "Western Digital",
+      "match": "base",
+      "source": "https://documents.westerndigital.com/content/dam/doc-library/pt_br/assets/public/western-digital/product/internal-drives/wd-red-plus-hdd/product-brief-western-digital-wd-red-plus-hdd.pdf#page=2",
+      "source_reviewed_on": "2026-12-27",
+      "technology": "cmr"
     }
-  }
+  },
+  "schema_version": 1
 }

@@ -23,6 +23,8 @@ Requirements are Python 3.8+ and `smartctl` from smartmontools. On macOS, `smart
 ./smr-audit.sh --json
 ./smr-audit.sh --midclt --json
 ./smr-audit.sh --probe-zones --verbose
+./smr-audit.sh --workload truenas-zfs
+./smr-audit.sh --workload truenas-zfs --html report.html
 ```
 
 Run with sufficient permission to read device identity. Some devices or bridges may require additional smartctl configuration. Identity queries can wake sleeping disks. The audit does not issue writes, self-tests or zone-reset commands.
@@ -37,6 +39,19 @@ The JSON output is an array of device records. It retains the original `device`,
 - `--probe-zones` requests an optional read-only SCSI zone report. A successful command is recorded as evidence of report availability only.
 
 Diagnostics go to stderr. Exit codes are 0 for a completed scan, 1 for a partial scan with identity collection errors, and 2 for a fatal error such as unsupported OS or failed requested middleware discovery. Unknown recording technology can occur in a successful scan. A fatal JSON-mode scan prints `[]` and reports the reason on stderr. Check the exit code before consuming results.
+
+## Workload guidance and HTML reports
+
+Use `--workload` to include per-device guidance in text or JSON. Supported workloads are `nas`, `truenas-zfs`, `write-heavy` and `archive`.
+
+```bash
+./smr-audit.sh --workload write-heavy --json
+./smr-audit.sh --html report.html --workload truenas-zfs
+```
+
+`--html PATH` also writes a standalone, self-contained report. The default workload for HTML is `nas`. Reports omit serial numbers and include evidence links and warnings. Existing files are protected unless `--overwrite-html` is supplied with `--html`. JSON can be requested alongside HTML.
+
+Guidance uses sourced recording evidence and the exposed zone model. It does not certify drive health or compatibility. See [the policy and report guide](docs/workload-reports.md) for the status meanings.
 
 ## Platform support
 
@@ -59,7 +74,7 @@ Without `smartctl`, inventory still works and reports unknown recording technolo
 
 ## Model evidence
 
-`lib/model_evidence.json` contains sourced model specifications. Add an exact model ID, `technology` and an HTTPS `source` URL after checking the manufacturer's documentation. Matching permits a hyphenated hardware suffix and common vendor prefixes. Review suffix and revision differences before adding an entry.
+`lib/model_evidence.json` contains 36 sourced model specifications. Entries include `technology`, an HTTPS `source`, `manufacturer`, `source_reviewed_on` and a `match` rule. Base-model matches permit a hyphenated hardware suffix. Exact matches require the complete part number. Common vendor prefixes are normalized. Review suffix and revision differences before adding an entry.
 
 `lib/known_smr_models.txt` remains a list of unverified candidates. Promote entries to the sourced database only after verification.
 

@@ -38,10 +38,20 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(self.classify("prefixST2000DM008")[0], "unknown")
 
     def test_legacy_is_not_verified(self):
-        tech, confidence, verdict, evidence, _ = self.classify("WDC WD20EFAX-68B2RN1")
+        tech, confidence, verdict, evidence, _ = self.classify("TOSHIBA HDWD260")
         self.assertEqual((tech, confidence), ("unknown", "low"))
         self.assertIn("UNVERIFIED", verdict.upper())
         self.assertEqual(evidence[0]["status"], "unverified")
+
+    def test_sourced_models_and_exact_toshiba_scope(self):
+        self.assertEqual(self.classify("WDC WD20EFAX-68B2RN1")[0], "smr")
+        self.assertEqual(self.classify("WDC WD40EFPX-123")[0], "cmr")
+        self.assertEqual(self.classify("ST8000VN004")[0], "cmr")
+        tech, _, _, evidence, _ = self.classify("TOSHIBA HDWD260UZSVA")
+        self.assertEqual(tech, "smr")
+        self.assertEqual(evidence[0]["match"], "exact")
+        self.assertEqual(self.classify("TOSHIBA HDWD260UZSVB")[0], "unknown")
+        self.assertEqual(self.classify("TOSHIBA HDWD260UZSVA-OTHER")[0], "unknown")
 
     def test_zones_do_not_prove_recording_method(self):
         tech, confidence, verdict, _, _ = self.classify("OTHER", "host-managed")
@@ -197,6 +207,40 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(audit.read_zone("sda", "FreeBSD", root)[0], "unknown")
 
 
+class PolicyTests(unittest.TestCase):
+    def record(self, technology="unknown", zone="none", kind="rotational"):
+        return {"device": "sda", "model": "Test", "serial": "SECRET", "device_type": kind,
+                "recording_technology": technology, "zone_model": zone, "evidence": [], "warnings": []}
+
+    def test_workload_guidance(self):
+        for technology, workload, expected in (
+                ("smr", "nas", "review"), ("smr", "truenas-zfs", "not_recommended"),
+                ("smr", "archive", "conditional"), ("cmr", "write-heavy", "preferred"),
+                ("unknown", "archive", "verify")):
+            with self.subTest(technology=technology, workload=workload):
+                assessment = audit.assess_nas(self.record(technology), workload)
+                self.assertEqual(assessment["status"], expected)
+
+    def test_zones_and_nonrotational_devices(self):
+        self.assertEqual(audit.assess_nas(self.record(zone="host-managed"), "truenas-zfs")["status"],
+                         "not_recommended")
+        self.assertEqual(audit.assess_nas(self.record(zone="host-aware"), "truenas-zfs")["status"], "review")
+        self.assertEqual(audit.assess_nas(self.record("smr", "host-aware"), "truenas-zfs")["status"],
+                         "not_recommended")
+        self.assertEqual(audit.assess_nas(self.record(kind="ssd"), "nas")["status"], "not_applicable")
+
+    def test_html_escapes_values_and_omits_serial(self):
+        record = self.record("smr")
+        record["model"] = '<script>alert("x")</script>'
+        record["warnings"] = ["<img src=x>"]
+        record["nas_assessment"] = audit.assess_nas(record, "nas")
+        report = audit.build_html([record], "nas")
+        self.assertNotIn("<script>", report)
+        self.assertIn("&lt;script&gt;", report)
+        self.assertNotIn("SECRET", report)
+        self.assertIn("&lt;img src=x&gt;", report)
+
+
 class CliTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -295,6 +339,23 @@ class CliTests(unittest.TestCase):
         self.assertEqual(rows[0]["recording_technology"], "unknown")
         self.assertEqual(rows[0]["media_name"], "Enclosure")
         proc = self.cli("--json", "--midclt", TEST_OS="Darwin")
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
+
+    def test_html_and_workload_cli(self):
+        report = self.root / "report.html"
+        proc = self.cli("--json", "--html", str(report), "--workload", "truenas-zfs")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        record = json.loads(proc.stdout)[0]
+        self.assertEqual(record["nas_assessment"]["status"], "not_recommended")
+        self.assertIn("TrueNAS guidance", report.read_text())
+        original = report.read_text()
+        proc = self.cli("--json", "--html", str(report))
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
+        self.assertEqual(report.read_text(), original)
+        proc = self.cli("--html", str(report), "--overwrite-html", "--workload", "archive")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("conditional", report.read_text())
+        proc = self.cli("--json", "--overwrite-html")
         self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
 
 

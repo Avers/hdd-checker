@@ -2,13 +2,19 @@
 """Read-only disk inventory and SMR evidence audit. Requires Python 3.8+."""
 
 import argparse
+from collections import Counter
+from datetime import date, datetime, timezone
+import html
 import json
+import os
 import platform
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from xml.parsers.expat import ExpatError
@@ -29,6 +35,8 @@ VERSION = read_version()
 VALID_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
 ZONE_MODELS = {"none", "host-aware", "host-managed"}
 VENDOR_PREFIX = re.compile(r"^(?:WDC|WESTERN DIGITAL|SEAGATE|TOSHIBA|HGST)\s+")
+WORKLOADS = ("nas", "truenas-zfs", "write-heavy", "archive")
+TRUENAS_GUIDANCE = "https://www.truenas.com/docs/scale/gettingstarted/tnhardwareguide/"
 
 
 @dataclass
@@ -171,20 +179,33 @@ def load_models(root=ROOT):
                     or entry.get("technology") not in {"smr", "cmr"}
                     or not isinstance(entry.get("source"), str) or not entry["source"].startswith("https://")):
                 raise ValueError("invalid model evidence for " + model)
+            if entry.get("match", "base") not in {"base", "exact"}:
+                raise ValueError("invalid model match rule for " + model)
+            if "source_reviewed_on" in entry:
+                date.fromisoformat(entry["source_reviewed_on"])
         return candidates, verified
-    except (OSError, ValueError, AttributeError) as exc:
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
         raise AuditError("Cannot load model database: " + str(exc))
 
 
-def model_key(model):
-    """Match complete model tokens, allowing a hyphenated hardware suffix."""
+def model_token(model):
+    """Extract the first model token after a recognized vendor prefix."""
     normalized = VENDOR_PREFIX.sub("", (model or "").strip().upper())
-    return normalized.split()[0].split("-", 1)[0] if normalized else ""
+    return normalized.split()[0] if normalized else ""
+
+
+def model_key(model):
+    """Return the base token without a hyphenated hardware suffix."""
+    return model_token(model).split("-", 1)[0]
 
 
 def classify(model, zone_model, candidates, verified):
     key = model_key(model)
-    entry = verified.get(key)
+    token = model_token(model)
+    matched = token if token in verified else key
+    entry = verified.get(matched)
+    if entry and entry.get("match", "base") == "exact" and token != matched:
+        entry = None
     evidence = []
     warnings = []
     technology = "unknown"
@@ -192,8 +213,12 @@ def classify(model, zone_model, candidates, verified):
     if entry:
         technology = entry["technology"]
         confidence = "medium"
-        evidence.append({"source": "model_specification", "status": "ok",
-                         "model": key, "technology": technology, "url": entry["source"]})
+        item = {"source": "model_specification", "status": "ok",
+                "model": matched, "technology": technology, "url": entry["source"]}
+        for field in ("manufacturer", "source_reviewed_on", "match"):
+            if field in entry:
+                item[field] = entry[field]
+        evidence.append(item)
     elif key and key in candidates:
         evidence.append({"source": "legacy_model_list", "status": "unverified", "model": key})
         warnings.append("Legacy model entry has no verified source")
@@ -331,6 +356,129 @@ def audit_device(name, source, system, models, row=None, zone_probe=False,
     return record, partial
 
 
+def assess_nas(record, workload):
+    """Provide conservative workload guidance from the collected evidence."""
+    technology = record["recording_technology"]
+    zone = record["zone_model"]
+    kind = record["device_type"]
+    status = "verify"
+    reason = "Recording technology is unknown. Verify the exact model specification."
+    if kind in {"ssd", "nonrotational"}:
+        status = "not_applicable"
+        reason = "This HDD recording policy does not assess non-rotational devices."
+    elif workload == "truenas-zfs" and zone == "host-managed":
+        status = "not_recommended"
+        reason = "TrueNAS does not support the host-managed SMR interface described in its guide."
+    elif workload == "truenas-zfs" and zone == "host-aware" and technology == "smr":
+        status = "not_recommended"
+        reason = "TrueNAS guidance advises against host-aware SMR for ZFS."
+    elif zone in {"host-managed", "host-aware"}:
+        status = "review"
+        reason = "Confirm that the storage platform supports the exposed zoned interface."
+    elif technology == "cmr":
+        status = "preferred"
+        reason = "CMR is generally preferred for predictable sustained writes and recovery."
+        if workload == "archive":
+            reason = "CMR is suitable for archival use; verify other drive requirements."
+    elif technology == "smr":
+        if workload == "truenas-zfs":
+            status = "not_recommended"
+            reason = "TrueNAS recommends CMR for ZFS because SMR can impair writes and resilvering."
+        elif workload == "archive":
+            status = "conditional"
+            reason = "SMR may suit sequential, infrequently updated archives. Check sustained writes."
+        else:
+            status = "review"
+            reason = "SMR can slow sustained random overwrites. Review write and recovery demands."
+    result = {"workload": workload, "status": status, "reason": reason}
+    if workload == "truenas-zfs":
+        result["guidance_url"] = TRUENAS_GUIDANCE
+    return result
+
+
+def build_html(records, workload, partial=False):
+    """Render a standalone report. Serial numbers are deliberately omitted."""
+    def esc(value):
+        return html.escape(str(value) if value is not None else "Unknown", quote=True)
+
+    counts = Counter(record["recording_technology"] for record in records)
+    rows = []
+    for record in records:
+        assessment = record["nas_assessment"]
+        links = []
+        for item in record["evidence"]:
+            url = item.get("url")
+            if item.get("source") == "model_specification" and isinstance(url, str) and url.startswith("https://"):
+                links.append('<a href="' + esc(url) + '">Model specification</a>')
+        if assessment.get("guidance_url"):
+            links.append('<a href="' + esc(assessment["guidance_url"]) + '">TrueNAS guidance</a>')
+        warnings = "; ".join(record["warnings"]) or "None"
+        rows.append(
+            "<tr><td>" + esc(record["device"]) + "</td><td>" +
+            esc(record["model"] or record.get("media_name")) + "</td><td>" +
+            esc(record["recording_technology"]) + "</td><td>" + esc(record["zone_model"]) +
+            "</td><td><strong>" + esc(assessment["status"]) + "</strong><br>" +
+            esc(assessment["reason"]) + "</td><td>" + "<br>".join(links) +
+            "<br>" + esc(warnings) + "</td></tr>"
+        )
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMR Disk Audit report</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#182230;background:#f4f6f9;margin:0}
+main{max-width:1200px;margin:auto;padding:24px}h1{margin-bottom:0}
+.summary{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
+.card,table{background:white;border:1px solid #d5dce5;border-radius:8px}
+.card{padding:10px 18px}.card b{font-size:22px;display:block}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;text-align:left}
+th,td{padding:12px;vertical-align:top;border-bottom:1px solid #d5dce5}
+th{background:#e8edf4}a{color:#1756a0}small{color:#475569}
+</style></head><body><main>
+<h1>SMR Disk Audit</h1><small>""" + esc(stamp) + " · Version " + esc(VERSION) + """</small>
+<p>Workload: <strong>""" + esc(workload) + "</strong> · Scan: " + (
+        "partial" if partial else "completed"
+    ) + """</p><div class="summary">
+<div class="card"><b>""" + str(len(records)) + """</b>Devices</div>
+<div class="card"><b>""" + str(counts["smr"]) + """</b>SMR</div>
+<div class="card"><b>""" + str(counts["cmr"]) + """</b>CMR</div>
+<div class="card"><b>""" + str(counts["unknown"]) + """</b>Unknown</div></div>
+<div class="scroll"><table><thead><tr><th>Device</th><th>Model</th><th>Recording</th>
+<th>Zone model</th><th>Workload guidance</th><th>Evidence and warnings</th></tr></thead>
+<tbody>""" + "".join(rows) + """</tbody></table></div>
+<p><small>Guidance uses available evidence and does not guarantee device health or compatibility.
+Serial numbers are omitted from this report.</small></p></main></body></html>
+"""
+
+
+def write_html(path, content, overwrite=False):
+    """Create a report without clobbering files unless explicitly requested."""
+    path = Path(path)
+    temp_name = None
+    try:
+        if not overwrite:
+            with path.open("x", encoding="utf-8") as output:
+                output.write(content)
+        else:
+            if path.is_symlink() or (path.exists() and not stat.S_ISREG(path.stat().st_mode)):
+                raise AuditError("HTML output must be a regular file")
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=str(path.parent),
+                                             delete=False) as output:
+                temp_name = output.name
+                output.write(content)
+            os.replace(temp_name, path)
+            temp_name = None
+    except OSError as exc:
+        raise AuditError("Cannot write HTML report: " + str(exc))
+    finally:
+        if temp_name is not None:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         raise AuditError(message)
@@ -343,6 +491,9 @@ def make_parser():
     parser.add_argument("-v", "--verbose", action="store_true", help="Log progress to stderr")
     parser.add_argument("--midclt", action="store_true", help="Require TrueNAS middleware inventory")
     parser.add_argument("--probe-zones", action="store_true", help="Also request a bounded read-only SCSI zone report")
+    parser.add_argument("--workload", choices=WORKLOADS, help="Include workload-aware HDD guidance")
+    parser.add_argument("--html", metavar="PATH", help="Write a standalone HTML report (default workload is nas)")
+    parser.add_argument("--overwrite-html", action="store_true", help="Allow replacing an existing HTML report")
     return parser
 
 
@@ -372,6 +523,9 @@ def main(argv=None):
         print("smr-audit " + VERSION, file=sys.stderr)
     try:
         args = make_parser().parse_args(argv)
+        if args.overwrite_html and not args.html:
+            raise AuditError("--overwrite-html requires --html")
+        workload = args.workload or ("nas" if args.html else None)
         def log(message):
             if args.verbose:
                 print("[INFO] " + message, file=sys.stderr)
@@ -404,10 +558,22 @@ def main(argv=None):
                                               args.probe_zones, smart_available=smart_available)
             records.append(record)
             partial = partial or incomplete
+        if workload:
+            for record in records:
+                record["nas_assessment"] = assess_nas(record, workload)
+        if args.html:
+            write_html(args.html, build_html(records, workload, partial), args.overwrite_html)
+            print("HTML report written to " + args.html, file=sys.stderr)
         if args.json:
             print(json.dumps(records, indent=2, ensure_ascii=True))
         else:
             render_text(records)
+            if workload:
+                print("\nWorkload guidance (" + workload + ")")
+                for record in records:
+                    assessment = record["nas_assessment"]
+                    print("{}  {}  {}".format(safe_display(record["device"]), assessment["status"],
+                                              assessment["reason"]))
         return 1 if partial else 0
     except AuditError as exc:
         print("Error: " + str(exc), file=sys.stderr)
