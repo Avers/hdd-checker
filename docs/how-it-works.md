@@ -6,6 +6,8 @@ Linux uses `lsblk -d -n -o KNAME,TYPE` and selects disk entries. If the command 
 
 Inventory can include virtual disks. Device types are best-effort labels, and controller or bridge support varies.
 
+Linux discovery excludes names matching `zdN`, which are used for ZFS volumes. On a detected TrueNAS appliance, the audit requests `disk.query` with `extra.pools=true` to include pool names alongside available capacity and enclosure metadata. If the optional pool query fails, it retries basic middleware inventory and warns that pool metadata may be unavailable. If automatic middleware discovery fails, it reports the fallback and uses OS discovery. An explicit `--midclt` request fails if middleware discovery fails.
+
 ## Evidence collection
 
 The audit runs `smartctl -i -j` once per device when available. If JSON is unavailable, it attempts the text form `smartctl -i`. The SMART exit bitmask is retained in the evidence. Identity collection errors produce a partial-scan exit code. Commands have a ten-second timeout.

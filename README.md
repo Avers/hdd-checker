@@ -40,6 +40,16 @@ The JSON output is an array of device records. It retains the original `device`,
 
 Diagnostics go to stderr. Exit codes are 0 for a completed scan, 1 for a partial scan with identity collection errors, and 2 for a fatal error such as unsupported OS or failed requested middleware discovery. Unknown recording technology can occur in a successful scan. A fatal JSON-mode scan prints `[]` and reports the reason on stderr. Check the exit code before consuming results.
 
+On TrueNAS, the audit tries the middleware inventory and enables `truenas-zfs` guidance by default. This adds pool, capacity, rotation and enclosure details when available. If automatic middleware discovery fails, the audit reports the fallback to OS discovery on stderr. Use `--midclt` to require middleware discovery.
+
+```bash
+./smr-audit.sh --midclt --workload truenas-zfs
+./smr-audit.sh --midclt --workload truenas-zfs --json
+./smr-audit.sh --midclt --workload truenas-zfs --html report.html
+```
+
+Linux discovery excludes `zdN` ZFS volumes from the disk inventory. Reported non-rotational devices are shown as outside the HDD recording policy. For HDDs, `preferred` indicates sourced CMR evidence and `verify` means the recording method needs confirmation.
+
 ## Workload guidance and HTML reports
 
 Use `--workload` to include per-device guidance in text or JSON. Supported workloads are `nas`, `truenas-zfs`, `write-heavy` and `archive`.
@@ -49,7 +59,7 @@ Use `--workload` to include per-device guidance in text or JSON. Supported workl
 ./smr-audit.sh --html report.html --workload truenas-zfs
 ```
 
-`--html PATH` also writes a standalone, self-contained report. The default workload for HTML is `nas`. Reports omit serial numbers and include evidence links and warnings. Existing files are protected unless `--overwrite-html` is supplied with `--html`. JSON can be requested alongside HTML.
+`--html PATH` also writes a standalone, self-contained report. The default workload is `truenas-zfs` on TrueNAS and `nas` elsewhere. Reports omit serial numbers and include evidence links and warnings. Existing files are protected unless `--overwrite-html` is supplied with `--html`. JSON can be requested alongside HTML.
 
 Guidance uses sourced recording evidence and the exposed zone model. It does not certify drive health or compatibility. See [the policy and report guide](docs/workload-reports.md) for the status meanings.
 
@@ -70,7 +80,7 @@ brew install smartmontools
 
 Without `smartctl`, inventory still works and reports unknown recording technology unless a device model is available from `diskutil`. Media names can identify an enclosure and are never used as model evidence. USB bridge support varies. Local macOS inventory was validated on one Mac without `smartctl`; SMART identification on macOS still needs hardware validation.
 
-`--midclt` requires a successful middleware inventory and does not silently fall back. The default uses the operating system's inventory.
+`--midclt` requires a successful middleware inventory and does not silently fall back. Outside a detected TrueNAS appliance, the default uses the operating system's inventory.
 
 ## Model evidence
 

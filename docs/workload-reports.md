@@ -11,9 +11,9 @@ The audit can summarize how the available recording evidence relates to an inten
 ./smr-audit.sh --html report.html --overwrite-html
 ```
 
-The `--workload` option adds a `nas_assessment` object to each JSON record and a guidance section to text output. Ordinary scans retain their existing output fields when neither `--workload` nor `--html` is requested.
+The `--workload` option adds a `nas_assessment` object to each JSON record and guidance to text output. TrueNAS scans and explicit `--midclt` scans default to `truenas-zfs` guidance. Other scans add guidance when `--workload` or `--html` is requested.
 
-`--html PATH` writes a self-contained HTML file with inventory, recording-method counts, workload guidance, evidence links and warnings. Its default workload is `nas`. Open the file in a browser to view it. Serial-number fields are omitted. Review model names and other inventory details before sharing a report.
+`--html PATH` writes a self-contained HTML file with inventory, recording-method counts, workload guidance, evidence links and warnings. Its default workload outside TrueNAS is `nas`. Open the file in a browser to view it. Serial-number fields are omitted. Review model names, pool names and other inventory details before sharing a report.
 
 Existing files are protected by default. Use `--overwrite-html` with `--html` to replace a regular file. Report-write failures return exit code 2. A partial scan can still produce a report and returns exit code 1.
 

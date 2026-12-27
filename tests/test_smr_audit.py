@@ -194,6 +194,22 @@ class DiscoveryTests(unittest.TestCase):
         rows, _ = audit.discover_midclt(lambda _: result(out='[{"name":"ada0","model":"X"}]'))
         self.assertEqual(rows["ada0"]["model"], "X")
 
+    def test_middleware_requests_pool_names_and_falls_back(self):
+        calls = []
+
+        def run(args):
+            calls.append(args)
+            if len(calls) == 1:
+                return audit.CommandResult("failed", 1)
+            return result(out='[{"name":"sda"}]')
+
+        rows, _ = audit.discover_midclt(run)
+        self.assertIn("sda", rows)
+        self.assertEqual(calls, [
+            ["midclt", "call", "disk.query", "[]", '{"extra":{"pools":true}}'],
+            ["midclt", "call", "disk.query"],
+        ])
+
     def test_zone_missing_and_invalid_are_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -286,7 +302,7 @@ class CliTests(unittest.TestCase):
     def test_text_default(self):
         proc = self.cli()
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("VERDICT", proc.stdout)
+        self.assertIn("GUIDANCE", proc.stdout)
         self.assertIn("SMR", proc.stdout)
 
     def test_version_flag_and_startup_banner(self):

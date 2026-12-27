@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-27
+
+### Added
+- TrueNAS inventory details for pool, capacity, rotation and enclosure when available
+- Default TrueNAS workload guidance and clearer text summaries
+- Recording applicability and model identity source in JSON records
+
+### Changed
+- TrueNAS detection prefers middleware inventory and reports any automatic fallback
+- TrueNAS requests pool names explicitly and falls back to basic inventory if the optional query fails
+- Linux discovery excludes ZFS volume names and separates non-rotational devices from unknown HDDs
+
 ## [2.2.0] - 2026-12-27
 
 ### Added

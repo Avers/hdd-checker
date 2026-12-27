@@ -72,13 +72,34 @@ def valid_name(name):
     return isinstance(name, str) and bool(VALID_NAME.fullmatch(name)) and ".." not in name
 
 
+def is_truenas():
+    """Recognize the TrueNAS version marker on SCALE and CORE."""
+    try:
+        if Path("/etc/version").read_text(encoding="utf-8").strip().lower().startswith("truenas"):
+            return True
+    except (OSError, UnicodeError):
+        pass
+    try:
+        manifest = json.loads(Path("/data/manifest.json").read_text(encoding="utf-8"))
+        return (isinstance(manifest, dict) and isinstance(manifest.get("version"), str)
+                and "buildtime" in manifest and bool(shutil.which("midclt")))
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
+def is_zvol_name(name):
+    """Linux exposes ZFS volumes as zdN block devices."""
+    return bool(re.fullmatch(r"zd\d+", name))
+
+
 def discover_linux(run=run_command, sys_root=Path("/sys/block")):
     result = run(["lsblk", "-d", "-n", "-o", "KNAME,TYPE"])
     if result.status == "ok":
         names = []
         for line in result.stdout.splitlines():
             fields = line.split()
-            if len(fields) == 2 and fields[1] == "disk" and valid_name(fields[0]):
+            if (len(fields) == 2 and fields[1] == "disk" and valid_name(fields[0])
+                    and not is_zvol_name(fields[0])):
                 names.append(fields[0])
         return list(dict.fromkeys(names)), "linux.lsblk"
     # sysfs is available without util-linux on many Linux installations.
@@ -145,7 +166,15 @@ def discover_macos(run=run_command):
 
 
 def discover_midclt(run=run_command):
-    result = run(["midclt", "call", "disk.query"])
+    # TrueNAS joins pool names only when the query's extra.pools option is set.
+    result = run(["midclt", "call", "disk.query", "[]", '{"extra":{"pools":true}}'])
+    if result.status == "failed":
+        # Older middleware versions may reject the optional join.
+        basic = run(["midclt", "call", "disk.query"])
+        if basic.status == "ok":
+            print("Warning: TrueNAS pool metadata query failed; using basic disk inventory",
+                  file=sys.stderr)
+            result = basic
     if result.status != "ok":
         raise AuditError("Requested TrueNAS middleware inventory " + result.status)
     try:
@@ -317,13 +346,29 @@ def audit_device(name, source, system, models, row=None, zone_probe=False,
         model = serial = None
         smart_evidence = {"source": "smartctl", "status": "unavailable", "exit_status": None}
         partial = False
+    model_source = "smartctl" if model else None
     identity_from_inventory = not model and row and isinstance(row.get("model"), str)
     if row:
         model = model or (row.get("model") if isinstance(row.get("model"), str) else None)
         serial = serial or (row.get("serial") if isinstance(row.get("serial"), str) else None)
+    if identity_from_inventory and model:
+        model_source = source
     zone, zone_evidence = zone_reader(name, system)
     technology, confidence, verdict, evidence, warnings = classify(model, zone, *models)
     evidence = [smart_evidence, zone_evidence] + evidence
+    kind = type_reader(name, system, row)
+    if technology != "unknown" or kind == "hdd" or kind == "rotational":
+        applicability = "applicable"
+    elif kind in {"ssd", "nonrotational"}:
+        applicability = "not_applicable"
+        verdict = "NON-ROTATIONAL (reported)"
+        warnings = [warning for warning in warnings if warning != "No verified model entry"]
+    else:
+        applicability = "unknown"
+    if source == "truenas.midclt":
+        evidence.insert(0, {"source": source, "status": "ok"})
+        if identity_from_inventory and model:
+            evidence.append({"source": "truenas.midclt.model", "status": "ok"})
     if source == "macos.diskutil":
         info_status = (row or {}).get("_info_status", "failed")
         evidence.insert(0, {"source": "macos.diskutil", "status": info_status})
@@ -341,10 +386,27 @@ def audit_device(name, source, system, models, row=None, zone_probe=False,
             warnings.append("Zone report " + report["status"])
     record = {
         "device": name, "path": path, "model": model, "serial": serial,
-        "zoned": zone, "zone_model": zone, "device_type": type_reader(name, system, row),
+        "zoned": zone, "zone_model": zone, "device_type": kind,
+        "model_source": model_source, "recording_applicability": applicability,
         "recording_technology": technology, "verdict": verdict, "confidence": confidence,
         "discovery_source": source, "evidence": evidence, "warnings": warnings,
     }
+    if source == "truenas.midclt":
+        row = row or {}
+        for field in ("pool", "bus"):
+            value = row.get(field)
+            record[field] = value if isinstance(value, str) else None
+        for field, key in (("size_bytes", "size"), ("rotation_rpm", "rotationrate")):
+            value = row.get(key)
+            record[field] = value if type(value) is int and value > 0 else None
+        enclosure = row.get("enclosure")
+        if isinstance(enclosure, dict):
+            record["enclosure"] = {
+                key: value for key in ("number", "slot")
+                if type(value := enclosure.get(key)) is int
+            }
+        else:
+            record["enclosure"] = None
     if source == "macos.diskutil":
         # MediaName may identify a USB enclosure or a user-visible label.
         # It is never used as a model for recording-technology classification.
@@ -363,7 +425,10 @@ def assess_nas(record, workload):
     kind = record["device_type"]
     status = "verify"
     reason = "Recording technology is unknown. Verify the exact model specification."
-    if kind in {"ssd", "nonrotational"}:
+    if kind in {"ssd", "nonrotational"} and technology != "unknown":
+        status = "review"
+        reason = "The model specification and reported rotation disagree. Check the device identity."
+    elif kind in {"ssd", "nonrotational"}:
         status = "not_applicable"
         reason = "This HDD recording policy does not assess non-rotational devices."
     elif workload == "truenas-zfs" and zone == "host-managed":
@@ -401,7 +466,9 @@ def build_html(records, workload, partial=False):
     def esc(value):
         return html.escape(str(value) if value is not None else "Unknown", quote=True)
 
-    counts = Counter(record["recording_technology"] for record in records)
+    counts = Counter(record["recording_technology"] for record in records
+                     if record.get("recording_applicability") != "not_applicable")
+    outside_policy = sum(record.get("recording_applicability") == "not_applicable" for record in records)
     rows = []
     for record in records:
         assessment = record["nas_assessment"]
@@ -413,10 +480,16 @@ def build_html(records, workload, partial=False):
         if assessment.get("guidance_url"):
             links.append('<a href="' + esc(assessment["guidance_url"]) + '">TrueNAS guidance</a>')
         warnings = "; ".join(record["warnings"]) or "None"
+        device_details = [esc(record["device"]), esc(record["device_type"])]
+        if record.get("size_bytes"):
+            device_details.append(esc(format_capacity(record["size_bytes"])))
+        if record.get("pool"):
+            device_details.append("Pool " + esc(record["pool"]))
+        recording = "N/A" if record.get("recording_applicability") == "not_applicable" else record["recording_technology"]
         rows.append(
-            "<tr><td>" + esc(record["device"]) + "</td><td>" +
+            "<tr><td>" + "<br>".join(device_details) + "</td><td>" +
             esc(record["model"] or record.get("media_name")) + "</td><td>" +
-            esc(record["recording_technology"]) + "</td><td>" + esc(record["zone_model"]) +
+            esc(recording) + "</td><td>" + esc(record["zone_model"]) +
             "</td><td><strong>" + esc(assessment["status"]) + "</strong><br>" +
             esc(assessment["reason"]) + "</td><td>" + "<br>".join(links) +
             "<br>" + esc(warnings) + "</td></tr>"
@@ -443,7 +516,8 @@ th{background:#e8edf4}a{color:#1756a0}small{color:#475569}
 <div class="card"><b>""" + str(len(records)) + """</b>Devices</div>
 <div class="card"><b>""" + str(counts["smr"]) + """</b>SMR</div>
 <div class="card"><b>""" + str(counts["cmr"]) + """</b>CMR</div>
-<div class="card"><b>""" + str(counts["unknown"]) + """</b>Unknown</div></div>
+<div class="card"><b>""" + str(counts["unknown"]) + """</b>Unknown</div>
+<div class="card"><b>""" + str(outside_policy) + """</b>Outside HDD policy</div></div>
 <div class="scroll"><table><thead><tr><th>Device</th><th>Model</th><th>Recording</th>
 <th>Zone model</th><th>Workload guidance</th><th>Evidence and warnings</th></tr></thead>
 <tbody>""" + "".join(rows) + """</tbody></table></div>
@@ -492,7 +566,7 @@ def make_parser():
     parser.add_argument("--midclt", action="store_true", help="Require TrueNAS middleware inventory")
     parser.add_argument("--probe-zones", action="store_true", help="Also request a bounded read-only SCSI zone report")
     parser.add_argument("--workload", choices=WORKLOADS, help="Include workload-aware HDD guidance")
-    parser.add_argument("--html", metavar="PATH", help="Write a standalone HTML report (default workload is nas)")
+    parser.add_argument("--html", metavar="PATH", help="Write a standalone HTML report")
     parser.add_argument("--overwrite-html", action="store_true", help="Allow replacing an existing HTML report")
     return parser
 
@@ -501,14 +575,58 @@ def safe_display(value):
     return "".join(c if c.isprintable() else "?" for c in str(value or "N/A"))
 
 
-def render_text(records):
-    print("{:<12} {:<28} {:<18} {:<14} {}".format("DEVICE", "MODEL", "SERIAL", "ZONED", "VERDICT"))
+def format_capacity(size):
+    if not size:
+        return "Unknown"
+    for unit, divisor in (("TB", 10 ** 12), ("GB", 10 ** 9), ("MB", 10 ** 6)):
+        if size >= divisor:
+            return "{:.1f} {}".format(size / divisor, unit)
+    return "{} B".format(size)
+
+
+def render_text(records, workload=None, verbose=False):
+    print("{:<10} {:<15} {:<34} {:<14} {}".format("DEVICE", "TYPE", "MODEL", "RECORDING", "GUIDANCE"))
     for item in records:
-        print("{:<12} {:<28} {:<18} {:<14} {}".format(
-            safe_display(item["device"]), safe_display(item["model"] or item.get("media_name"))[:28],
-            safe_display(item["serial"])[:18], safe_display(item["zoned"]),
-            item["verdict"],
-        ))
+        recording = item["recording_technology"].upper()
+        if item.get("recording_applicability") == "not_applicable":
+            recording = "N/A"
+        assessment = item.get("nas_assessment")
+        guidance = assessment["status"] if assessment else item["verdict"]
+        print("{:<10} {:<15} {:<34} {:<14} {}".format(
+            safe_display(item["device"]), safe_display(item["device_type"]),
+            safe_display(item["model"] or item.get("media_name"))[:34], recording, guidance))
+        details = ["Zone " + safe_display(item["zone_model"])]
+        if "size_bytes" in item:
+            details.append("Size " + format_capacity(item["size_bytes"]))
+            if item.get("pool"):
+                details.append("Pool " + safe_display(item["pool"]))
+            if item.get("rotation_rpm"):
+                details.append("{} RPM".format(item["rotation_rpm"]))
+            enclosure = item.get("enclosure") or {}
+            if "slot" in enclosure:
+                details.append("Enclosure slot {}".format(enclosure["slot"]))
+        if verbose and item.get("serial"):
+            details.append("Serial " + safe_display(item["serial"]))
+        if verbose and item.get("model_source"):
+            details.append("Model source " + safe_display(item["model_source"]))
+        if details:
+            print("  " + " · ".join(details))
+        if assessment:
+            print("  " + assessment["reason"])
+        if item["warnings"]:
+            print("  Notes: " + "; ".join(safe_display(w) for w in item["warnings"]))
+        if verbose:
+            for evidence in item["evidence"]:
+                if evidence.get("source") == "model_specification":
+                    print("  Specification: " + safe_display(evidence.get("url")))
+    counts = Counter(item.get("recording_applicability") for item in records)
+    technologies = Counter(item["recording_technology"] for item in records
+                           if item.get("recording_applicability") != "not_applicable")
+    print("\n{} devices · {} CMR · {} SMR · {} unknown · {} outside HDD policy".format(
+        len(records), technologies["cmr"], technologies["smr"], technologies["unknown"],
+        counts["not_applicable"]))
+    if workload:
+        print("Workload guidance: " + workload)
 
 
 def main(argv=None):
@@ -525,7 +643,6 @@ def main(argv=None):
         args = make_parser().parse_args(argv)
         if args.overwrite_html and not args.html:
             raise AuditError("--overwrite-html requires --html")
-        workload = args.workload or ("nas" if args.html else None)
         def log(message):
             if args.verbose:
                 print("[INFO] " + message, file=sys.stderr)
@@ -534,10 +651,20 @@ def main(argv=None):
             raise AuditError("Unsupported operating system: " + system)
         if system == "Darwin" and args.midclt:
             raise AuditError("--midclt is available on TrueNAS hosts only")
+        appliance = system in {"Linux", "FreeBSD"} and is_truenas()
+        workload = args.workload or ("truenas-zfs" if appliance or args.midclt else
+                                     "nas" if args.html else None)
         models = load_models()
         rows = {}
-        if args.midclt:
-            rows, source = discover_midclt()
+        source = None
+        if args.midclt or appliance:
+            try:
+                rows, source = discover_midclt()
+            except AuditError as exc:
+                if args.midclt:
+                    raise
+                print("Warning: {}; using OS inventory".format(exc), file=sys.stderr)
+        if source == "truenas.midclt":
             names = list(rows)
         elif system == "Linux":
             names, source = discover_linux()
@@ -548,7 +675,7 @@ def main(argv=None):
             names = list(rows)
         log("Inventory source: {}. Devices: {}".format(source, len(names)))
         smart_available = bool(shutil.which("smartctl"))
-        if names and not smart_available and system != "Darwin":
+        if names and not smart_available and system != "Darwin" and source != "truenas.midclt":
             raise AuditError("smartctl not found. Install smartmontools on the audit host.")
         records = []
         partial = False
@@ -567,13 +694,7 @@ def main(argv=None):
         if args.json:
             print(json.dumps(records, indent=2, ensure_ascii=True))
         else:
-            render_text(records)
-            if workload:
-                print("\nWorkload guidance (" + workload + ")")
-                for record in records:
-                    assessment = record["nas_assessment"]
-                    print("{}  {}  {}".format(safe_display(record["device"]), assessment["status"],
-                                              assessment["reason"]))
+            render_text(records, workload, args.verbose)
         return 1 if partial else 0
     except AuditError as exc:
         print("Error: " + str(exc), file=sys.stderr)
