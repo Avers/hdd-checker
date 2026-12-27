@@ -1,0 +1,229 @@
+"""Offline tests. No test opens a real disk or requires storage utilities."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("smr_audit", ROOT / "lib" / "smr_audit.py")
+audit = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = audit
+spec.loader.exec_module(audit)
+
+
+def result(status="ok", code=0, out=""):
+    return audit.CommandResult(status, code, out)
+
+
+class ClassifierTests(unittest.TestCase):
+    def setUp(self):
+        self.candidates, self.verified = audit.load_models()
+
+    def classify(self, model, zone="none"):
+        return audit.classify(model, zone, self.candidates, self.verified)
+
+    def test_sourced_model_and_suffix(self):
+        tech, confidence, verdict, evidence, _ = self.classify("Seagate ST2000DM008-2FR102")
+        self.assertEqual((tech, confidence), ("smr", "medium"))
+        self.assertEqual(evidence[0]["model"], "ST2000DM008")
+        self.assertIn("specification", verdict)
+
+    def test_exact_model_token(self):
+        self.assertEqual(self.classify("ST2000DM008X")[0], "unknown")
+        self.assertEqual(self.classify("prefixST2000DM008")[0], "unknown")
+
+    def test_legacy_is_not_verified(self):
+        tech, confidence, verdict, evidence, _ = self.classify("WDC WD20EFAX-68B2RN1")
+        self.assertEqual((tech, confidence), ("unknown", "low"))
+        self.assertIn("UNVERIFIED", verdict.upper())
+        self.assertEqual(evidence[0]["status"], "unverified")
+
+    def test_zones_do_not_prove_recording_method(self):
+        tech, confidence, verdict, _, _ = self.classify("OTHER", "host-managed")
+        self.assertEqual((tech, confidence), ("unknown", "low"))
+        self.assertIn("HOST-MANAGED ZONED", verdict)
+        self.assertEqual(self.classify(None)[2], "UNKNOWN")
+
+    def test_zone_and_model_evidence_remain_separate(self):
+        tech, _, verdict, _, _ = self.classify("ST2000DM008", "host-aware")
+        self.assertEqual(tech, "smr")
+        self.assertIn("HOST-AWARE ZONED", verdict)
+
+    def test_smart_json_nonzero_health_bit_keeps_identity(self):
+        calls = []
+        def run(args):
+            calls.append(args)
+            return result("failed", 8, '{"model_name":"ST2000DM008","serial_number":"S"}')
+        model, serial, evidence, partial = audit.probe_identity("/dev/test", run)
+        self.assertEqual((model, serial, partial), ("ST2000DM008", "S", False))
+        self.assertEqual(evidence["exit_status"], 8)
+        self.assertEqual(len(calls), 1)
+
+    def test_smart_text_fallback_and_errors(self):
+        outputs = iter([result("failed", 1, "unknown option"),
+                        result("ok", 0, "Device Model: A:B\nSerial Number: X\n")])
+        model, serial, _, partial = audit.probe_identity("/dev/test", lambda _: next(outputs))
+        self.assertEqual((model, serial, partial), ("A:B", "X", False))
+        _, _, evidence, partial = audit.probe_identity(
+            "/dev/test", lambda _: audit.CommandResult("timeout"))
+        self.assertTrue(partial)
+        self.assertEqual(evidence["status"], "timeout")
+
+    def test_smart_command_error_is_partial(self):
+        _, _, evidence, partial = audit.probe_identity(
+            "/dev/test", lambda _: result("failed", 4, '{"model_name":"A"}'))
+        self.assertTrue(partial)
+        self.assertEqual(evidence["status"], "partial")
+
+    def test_zone_report_does_not_change_zone_model(self):
+        def run(args):
+            if args[0] == "smartctl":
+                return result(out='{"model_name":"OTHER"}')
+            return result(out="Zone report")
+        def zone_reader(*_):
+            return "unknown", {"source": "test", "status": "unavailable"}
+        record, partial = audit.audit_device(
+            "testdisk", "test", "FreeBSD", (self.candidates, self.verified),
+            zone_probe=True, run=run, zone_reader=zone_reader)
+        self.assertFalse(partial)
+        self.assertEqual(record["zone_model"], "unknown")
+        self.assertEqual(record["recording_technology"], "unknown")
+        self.assertEqual(record["evidence"][-1]["source"], "sg_rep_zones")
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_command_timeout_and_missing_executable(self):
+        timeout = audit.run_command([sys.executable, "-c", "import time; time.sleep(2)"], timeout=0.05)
+        self.assertEqual(timeout.status, "timeout")
+        missing = audit.run_command(["/nonexistent/smr-audit-test-command"])
+        self.assertEqual(missing.status, "unavailable")
+
+    def test_invalid_model_database_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "known_smr_models.txt").write_text("EXAMPLE")
+            (root / "model_evidence.json").write_text('{"schema_version":1,"models":{"EXAMPLE":{"technology":"smr"}}}')
+            with self.assertRaises(audit.AuditError):
+                audit.load_models(root)
+
+    def test_linux_filters_partitions_and_duplicates(self):
+        names, source = audit.discover_linux(lambda _: result(out=
+            "sda disk\nsda1 part\nsda disk\nnvme0n1 disk\nloop0 loop\n"))
+        self.assertEqual(names, ["sda", "nvme0n1"])
+        self.assertEqual(source, "linux.lsblk")
+
+    def test_linux_sysfs_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("sda", "sda1", "nvme0n1", "loop0"):
+                (root / name).mkdir()
+            names, source = audit.discover_linux(lambda _: audit.CommandResult("unavailable"), root)
+            self.assertEqual(names, ["nvme0n1", "sda"])
+            self.assertEqual(source, "linux.sysfs")
+
+    def test_freebsd_inventory(self):
+        names, source = audit.discover_freebsd(lambda _: result(out="ada0 da1 nvd0 vtbd0"))
+        self.assertEqual(names, ["ada0", "da1", "nvd0", "vtbd0"])
+        self.assertEqual(source, "freebsd.sysctl")
+        with self.assertRaises(audit.AuditError):
+            audit.discover_freebsd(lambda _: audit.CommandResult("timeout"))
+
+    def test_middleware_is_strict(self):
+        for response in ("not json", "{}", '[{"name":"../sda"}]', '[{"name":null}]'):
+            with self.subTest(response=response), self.assertRaises(audit.AuditError):
+                audit.discover_midclt(lambda _: result(out=response))
+        with self.assertRaises(audit.AuditError):
+            audit.discover_midclt(lambda _: audit.CommandResult("unavailable"))
+        rows, _ = audit.discover_midclt(lambda _: result(out='[{"name":"ada0","model":"X"}]'))
+        self.assertEqual(rows["ada0"]["model"], "X")
+
+    def test_zone_missing_and_invalid_are_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(audit.read_zone("sda", "Linux", root)[0], "unknown")
+            queue = root / "sda" / "queue"
+            queue.mkdir(parents=True)
+            (queue / "zoned").write_text("unexpected")
+            self.assertEqual(audit.read_zone("sda", "Linux", root)[1]["status"], "invalid")
+            (queue / "zoned").write_text("host-aware\n")
+            self.assertEqual(audit.read_zone("sda", "Linux", root)[0], "host-aware")
+            self.assertEqual(audit.read_zone("sda", "FreeBSD", root)[0], "unknown")
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / "sitecustomize.py").write_text(
+            "import os, platform\nplatform.system = lambda: os.environ.get('TEST_OS', 'Linux')\n")
+        scripts = {
+            "lsblk": "print(os.environ.get('TEST_DISKS', 'testdisk0 disk'))",
+            "smartctl": "print(os.environ.get('TEST_SMART', '{\"model_name\":\"ST2000DM008\",\"serial_number\":\"S\"}')); sys.exit(int(os.environ.get('TEST_RC', '0')))",
+            "midclt": "print(os.environ.get('TEST_MIDCLT', '[]')); sys.exit(int(os.environ.get('TEST_MIDCLT_RC', '0')))",
+            "sysctl": "print(os.environ.get('TEST_FREEBSD', 'ada0'))",
+            "sg_rep_zones": "print('Zone report')",
+        }
+        for name, body in scripts.items():
+            path = self.root / name
+            path.write_text("#!" + sys.executable + "\nimport os, sys\n" + body + "\n")
+            path.chmod(0o755)
+        self.env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
+                        PYTHONPATH=str(self.root))
+
+    def cli(self, *args, **env):
+        return subprocess.run([str(ROOT / "smr-audit.sh"), *args],
+                              env=dict(self.env, **env), text=True, capture_output=True)
+
+    def test_json_and_verbose_are_separate(self):
+        proc = self.cli("--json", "--verbose", "--probe-zones")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        rows = json.loads(proc.stdout)
+        self.assertEqual(rows[0]["recording_technology"], "smr")
+        self.assertEqual(rows[0]["evidence"][-1]["source"], "sg_rep_zones")
+        self.assertIn("[INFO]", proc.stderr)
+
+    def test_text_default(self):
+        proc = self.cli()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("VERDICT", proc.stdout)
+        self.assertIn("SMR", proc.stdout)
+
+    def test_json_escaping(self):
+        model = 'Drive "A" | \\ test\nnext'
+        proc = self.cli("--json", TEST_SMART=json.dumps({"model_name": model, "serial_number": "A|B"}))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)[0]["model"], model)
+        self.assertEqual(json.loads(proc.stdout)[0]["serial"], "A|B")
+
+    def test_empty_and_fatal_json(self):
+        proc = self.cli("--json", TEST_DISKS="")
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (0, []))
+        proc = self.cli("--json", TEST_OS="Darwin")
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
+        self.assertIn("Unsupported", proc.stderr)
+        proc = self.cli("--json", "--invalid")
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
+
+    def test_middleware_failure_and_freebsd(self):
+        proc = self.cli("--json", "--midclt", TEST_MIDCLT_RC="1")
+        self.assertEqual((proc.returncode, json.loads(proc.stdout)), (2, []))
+        proc = self.cli("--json", TEST_OS="FreeBSD")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)[0]["device"], "ada0")
+        self.assertEqual(json.loads(proc.stdout)[0]["zone_model"], "unknown")
+        proc = self.cli("--json", "--midclt", TEST_MIDCLT='[{"name":"sda"}]')
+        self.assertEqual(json.loads(proc.stdout)[0]["discovery_source"], "truenas.midclt")
+
+    def test_partial_identity_exit(self):
+        proc = self.cli("--json", TEST_RC="4")
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(json.loads(proc.stdout)[0]["evidence"][0]["status"], "partial")
+
+
+if __name__ == "__main__":
+    unittest.main()

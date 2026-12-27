@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "models": {
+    "ST2000DM005": {
+      "technology": "smr",
+      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3"
+    },
+    "ST2000DM008": {
+      "technology": "smr",
+      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3"
+    },
+    "ST1000DM014": {
+      "technology": "smr",
+      "source": "https://www.seagate.com/content/dam/seagate/en_ca/content-fragments/products/datasheets/barracuda-3-5/3-5-barracudaDS2131-3-US2501-en_CA.pdf#page=3"
+    }
+  }
+}

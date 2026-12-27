@@ -1,0 +1,53 @@
+# Legacy possible-SMR candidates (unverified)
+# Sourced entries belong in model_evidence.json.
+# Format: MODEL [optional comment]
+# Matching is case-insensitive by complete model token.
+# Update this file when new data becomes available
+
+# === Western Digital Red (classic problematic ones) ===
+WD20EFAX
+WD30EFAX
+WD40EFAX
+WD60EFAX
+
+# === Western Digital Blue ===
+WD20EZAZ
+WD30EZAZ
+WD40EZAZ
+WD60EZAZ
+WD20EZBX
+WD40EZBX
+WD60EZBX
+
+# === Western Digital Black (some 2.5") ===
+# add models as they are confirmed
+
+# === Seagate BarraCuda ===
+ST1000DM014
+ST2000DM005
+ST2000DM008
+ST3000DM007
+ST4000DM004
+ST6000DM003
+ST8000DM004
+
+# === Seagate Archive / others ===
+ST8000AS0002
+ST8000AS0003
+ST5000AS0001
+
+# === Toshiba P300 ===
+HDWD220
+HDWD240
+HDWD260
+HDWD320
+
+# === Toshiba L200 ===
+HDWL110
+HDWL120
+
+# === HGST / Ultrastar (mostly host-managed, but just in case) ===
+# HSH... and WSH... are usually host-managed — the script will catch them via zoned
+
+# Add new models below:
+# MODEL   # comment / source
