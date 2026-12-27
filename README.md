@@ -5,6 +5,14 @@
 
 A read-only disk inventory and SMR evidence audit for macOS, Linux, FreeBSD and TrueNAS. The shared engine separates the device's exposed zone model from evidence about its recording technology.
 
+## Why HDD recording technology matters
+
+SMR disks overlap magnetic tracks to store more data per platter. Updating existing data can require the drive to relocate or rewrite neighboring data, which can slow sustained random writes. CMR tracks can generally be updated independently.
+
+This matters when choosing disks for a NAS, ZFS pool, RAID rebuild, database or virtual machine workload. For write-heavy storage and predictable rebuild times, prefer verified CMR models. An SMR disk may still suit sequential, infrequently updated archival storage.
+
+Use the audit to identify model evidence before buying or assigning disks to a pool. An `unknown` result does not establish CMR. See [why SMR and CMR behave differently](docs/why-smr-matters.md) for the mechanics, workload examples and limitations.
+
 ## Quick start
 
 Requirements are Python 3.8+ and `smartctl` from smartmontools. On macOS, `smartctl` is optional and `diskutil` provides inventory. Linux uses `lsblk` when available and can fall back to sysfs. FreeBSD uses `sysctl`. The optional TrueNAS mode requires `midclt`.
@@ -59,6 +67,40 @@ Without `smartctl`, inventory still works and reports unknown recording technolo
 
 ```bash
 python3 -m unittest discover -s tests -v
+# or
+make test
 ```
 
 The tests use synthetic commands and temporary fixtures. See the [process status](docs/process-status.md), [detection guide](docs/how-it-works.md) and [original audit](docs/audit-and-unification.md).
+
+## Versioning
+
+This project follows [Semantic Versioning 2.0](https://semver.org/).
+
+Format: `MAJOR.MINOR.PATCH` (e.g., `2.1.0`)
+
+### Rules
+
+| Bump | When |
+|------|------|
+| **PATCH** | Bug fixes, non-breaking changes |
+| **MINOR** | New features, backwards-compatible additions |
+| **MAJOR** | Breaking changes, removal of features |
+
+### Files
+
+| File | Purpose |
+|------|---------|
+| `VERSION` | Single source of truth for the current version |
+| `CHANGELOG.md` | All notable changes |
+
+### Commands
+
+```sh
+make version              # print current version
+make bump part=patch      # bump PATCH version
+make bump part=minor      # bump MINOR version
+make bump part=major      # bump MAJOR version
+```
+
+Every run prints `smr-audit <version>` to stderr, and `./smr-audit.sh --version` prints it to stdout. Update `CHANGELOG.md` with every change.

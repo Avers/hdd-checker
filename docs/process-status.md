@@ -13,7 +13,8 @@ Status as of 2026-12-27
 | TrueNAS middleware integration | Implemented | Strict requested-source behavior tested with fixtures. SCALE and CORE appliance validation pending |
 | Read-only optional zone report | Complete | Opt-in report records availability without inferring the zone model |
 | Model evidence migration | In progress | Three Seagate models have sourced specifications. Remaining legacy candidates need manufacturer verification |
-| Offline regression tests | Complete | 26 tests passed with simulated commands on macOS |
+| Offline regression tests | Complete | 27 tests passed with simulated commands on macOS |
+| Product version tracking | Complete | `VERSION` file, `CHANGELOG.md`, `Makefile` bump targets, startup banner and `--version` |
 | Production hardware validation | In progress | Local macOS inventory validated without `smartctl`. Linux, FreeBSD, SCALE, CORE and macOS SMART validation remain |
 | Release readiness | Pending | Complete hardware validation and review model evidence before a production release |
 

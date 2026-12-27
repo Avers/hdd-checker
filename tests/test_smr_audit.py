@@ -245,6 +245,15 @@ class CliTests(unittest.TestCase):
         self.assertIn("VERDICT", proc.stdout)
         self.assertIn("SMR", proc.stdout)
 
+    def test_version_flag_and_startup_banner(self):
+        expected = "smr-audit " + (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        proc = self.cli("--version")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), expected)
+        proc = self.cli()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(expected, proc.stderr)
+
     def test_json_escaping(self):
         model = 'Drive "A" | \\ test\nnext'
         proc = self.cli("--json", TEST_SMART=json.dumps({"model_name": model, "serial_number": "A|B"}))

@@ -13,8 +13,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-VERSION = "2.1"
 ROOT = Path(__file__).resolve().parent
+
+
+def read_version():
+    """Read the product version; the VERSION file is the single source of truth."""
+    try:
+        version = (ROOT.parent / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "unknown"
+    return version or "unknown"
+
+
+VERSION = read_version()
 VALID_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
 ZONE_MODELS = {"none", "host-aware", "host-managed"}
 VENDOR_PREFIX = re.compile(r"^(?:WDC|WESTERN DIGITAL|SEAGATE|TOSHIBA|HGST)\s+")
@@ -327,7 +338,7 @@ class Parser(argparse.ArgumentParser):
 
 def make_parser():
     parser = Parser(description="Read-only SMR disk audit")
-    parser.add_argument("--version", action="version", version=VERSION)
+    parser.add_argument("--version", action="version", version="smr-audit " + VERSION)
     parser.add_argument("--json", action="store_true", help="Output a JSON array")
     parser.add_argument("-v", "--verbose", action="store_true", help="Log progress to stderr")
     parser.add_argument("--midclt", action="store_true", help="Require TrueNAS middleware inventory")
@@ -356,6 +367,9 @@ def main(argv=None):
             print("[]")
         return 2
     argv = sys.argv[1:] if argv is None else argv
+    if "--version" not in argv:
+        # Print the product version at startup for every invocation.
+        print("smr-audit " + VERSION, file=sys.stderr)
     try:
         args = make_parser().parse_args(argv)
         def log(message):

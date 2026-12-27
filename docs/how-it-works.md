@@ -20,6 +20,8 @@ The classifier compares a normalized model token with sourced entries in `lib/mo
 
 The zone model and recording technology are independent fields. In particular, `none` cannot distinguish CMR from drive-managed SMR. Unknown or failed probes remain unknown.
 
+For practical implications and examples of workloads where recording technology matters, see [Why SMR and CMR behave differently](why-smr-matters.md).
+
 ## Safety and limitations
 
 The audit issues identity and optional zone-report commands only. Queries may wake disks. It never performs write benchmarks, self-tests or zone resets. Seek manufacturer specifications for unknown models. Do not run destructive write tests on disks containing data or in production pools.
