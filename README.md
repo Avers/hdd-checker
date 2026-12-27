@@ -1,4 +1,7 @@
-# smr-disk-audit
+<p align="center">
+  <img src="docs/assets/logo-symbol.svg" width="160" height="160" alt="HDD platter and read head with a magnifying glass">
+</p>
+<h1 align="center">smr-disk-audit</h1>
 
 A read-only disk inventory and SMR evidence audit for macOS, Linux, FreeBSD and TrueNAS. The shared engine separates the device's exposed zone model from evidence about its recording technology.
 
