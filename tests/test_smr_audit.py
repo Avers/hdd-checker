@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("smr_audit", ROOT / "lib" / "smr_audit.py")
@@ -52,6 +53,14 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(evidence[0]["match"], "exact")
         self.assertEqual(self.classify("TOSHIBA HDWD260UZSVB")[0], "unknown")
         self.assertEqual(self.classify("TOSHIBA HDWD260UZSVA-OTHER")[0], "unknown")
+
+    def test_truenas_vendor_separated_model(self):
+        tech, _, _, evidence, _ = self.classify("WDC_WD60EFPX-68C5ZN0")
+        self.assertEqual(tech, "cmr")
+        self.assertEqual(evidence[0]["model"], "WD60EFPX")
+        self.assertEqual(self.classify("ST8000VN004-2M2101")[0], "cmr")
+        self.assertEqual(self.classify("WDC_WD60EFPXUNKNOWN")[0], "unknown")
+        self.assertEqual(self.classify("TOSHIBA_HDWD260UZSVA-OTHER")[0], "unknown")
 
     def test_zones_do_not_prove_recording_method(self):
         tech, confidence, verdict, _, _ = self.classify("OTHER", "host-managed")
@@ -107,6 +116,26 @@ class ClassifierTests(unittest.TestCase):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_truenas_detection_without_version_marker(self):
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError), \
+                patch.object(audit.shutil, "which", return_value="/usr/bin/midclt"):
+            self.assertTrue(audit.is_truenas())
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError), \
+                patch.object(audit.shutil, "which", return_value=None):
+            self.assertFalse(audit.is_truenas())
+
+    def test_truenas_inventory_identity_does_not_require_smart_permissions(self):
+        def unexpected_command(_):
+            self.fail("SMART should not run when middleware supplies the model")
+        record, partial = audit.audit_device(
+            "sdb", "truenas.midclt", "Linux", audit.load_models(),
+            {"model": "ST8000VN004", "type": "HDD", "size": 8000000000000},
+            run=unexpected_command)
+        self.assertFalse(partial)
+        self.assertEqual(record["model_source"], "truenas.midclt")
+        self.assertEqual(record["recording_technology"], "cmr")
+        self.assertNotIn("SMART identity collection partial", record["warnings"])
+
     def test_macos_physical_disks_and_optical_filter(self):
         def run(args):
             if "list" in args:
@@ -265,7 +294,7 @@ class CliTests(unittest.TestCase):
         (self.root / "sitecustomize.py").write_text(
             "import os, platform, shutil\nplatform.system = lambda: os.environ.get('TEST_OS', 'Linux')\n"
             "original_which = shutil.which\n"
-            "shutil.which = lambda name, *a, **k: None if name == 'smartctl' and os.environ.get('TEST_NO_SMART') else original_which(name, *a, **k)\n")
+            "shutil.which = lambda name, *a, **k: None if (name == 'smartctl' and os.environ.get('TEST_NO_SMART')) or (name == 'midclt' and not os.environ.get('TEST_TRUENAS')) else original_which(name, *a, **k)\n")
         scripts = {
             "lsblk": "print(os.environ.get('TEST_DISKS', 'testdisk0 disk'))",
             "smartctl": "print(os.environ.get('TEST_SMART', '{\"model_name\":\"ST2000DM008\",\"serial_number\":\"S\"}')); sys.exit(int(os.environ.get('TEST_RC', '0')))",
@@ -339,6 +368,16 @@ class CliTests(unittest.TestCase):
         self.assertEqual(json.loads(proc.stdout)[0]["zone_model"], "unknown")
         proc = self.cli("--json", "--midclt", TEST_MIDCLT='[{"name":"sda"}]')
         self.assertEqual(json.loads(proc.stdout)[0]["discovery_source"], "truenas.midclt")
+
+    def test_truenas_auto_inventory_and_table(self):
+        proc = self.cli(TEST_TRUENAS="1", TEST_MIDCLT=json.dumps([
+            {"name": "sdb", "model": "ST8000VN004", "type": "HDD", "size": 8000000000000},
+            {"name": "sda", "model": "Kingston SSD", "type": "SSD", "size": 960000000000},
+        ]), TEST_RC="4")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for value in ("TrueNAS middleware", "ST8000VN004", "8.0 TB", "CMR", "PREFERRED", "NOT APPLICABLE"):
+            self.assertIn(value, proc.stdout)
+        self.assertNotIn("SMART identity collection partial", proc.stdout)
 
     def test_partial_identity_exit(self):
         proc = self.cli("--json", TEST_RC="4")

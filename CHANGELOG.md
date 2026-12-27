@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-27
+
+### Fixed
+- Detect local TrueNAS middleware when version markers are absent or use a different format
+- Prefer middleware identity when available without requiring a SMART identity probe
+- Recognize underscore-separated vendor prefixes in TrueNAS model names
+- Show TrueNAS model, capacity, pool, recording method and guidance together in terminal output
+- Suggest a middleware or permission check when OS discovery cannot identify disks
+
 ## [2.3.0] - 2026-12-27
 
 ### Added

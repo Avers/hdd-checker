@@ -42,6 +42,8 @@ Diagnostics go to stderr. Exit codes are 0 for a completed scan, 1 for a partial
 
 On TrueNAS, the audit tries the middleware inventory and enables `truenas-zfs` guidance by default. This adds pool, capacity, rotation and enclosure details when available. If automatic middleware discovery fails, the audit reports the fallback to OS discovery on stderr. Use `--midclt` to require middleware discovery.
 
+The terminal table includes model, size, pool, recording method and guidance. Middleware supplies the model without a separate SMART identity query. If the current account cannot access middleware, run `sudo ./smr-audit.sh --midclt` to require it. Use `--verbose` for guidance explanations and evidence links.
+
 ```bash
 ./smr-audit.sh --midclt --workload truenas-zfs
 ./smr-audit.sh --midclt --workload truenas-zfs --json

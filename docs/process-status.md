@@ -14,8 +14,9 @@ Status as of 2026-12-27
 | Read-only optional zone report | Complete | Opt-in report records availability without inferring the zone model |
 | Model evidence migration | In progress | 36 sourced models across Western Digital, Seagate and Toshiba. Remaining legacy candidates need manufacturer verification |
 | Workload guidance and HTML reports | Implemented | Opt-in policies and self-contained reports tested offline. Guidance is not a hardware compatibility certification |
-| TrueNAS report clarity | Validated in user report | Updated report contained two HDDs and three SSDs, with ZFS volumes excluded. Pool names require a separate validation after the query change |
-| Offline regression tests | Implemented | 33 tests cover simulated commands and report behavior on macOS |
+| TrueNAS report clarity | Validated in user report | Updated report contained two HDDs and three SSDs with pool names. An underscore-separated WD model required a parser fix, covered by an offline test |
+| TrueNAS terminal output | Implemented | Middleware detection fallback and model-first inventory added. Updated output still requires validation on the user's appliance |
+| Offline regression tests | Implemented | 37 tests cover simulated commands and report behavior on macOS |
 | Product version tracking | Complete | `VERSION` file, `CHANGELOG.md`, `Makefile` bump targets, startup banner and `--version` |
 | Production hardware validation | In progress | Local macOS inventory validated without `smartctl`. Linux, FreeBSD, SCALE, CORE and macOS SMART validation remain |
 | Release readiness | Pending | Complete hardware validation and review model evidence before a production release |

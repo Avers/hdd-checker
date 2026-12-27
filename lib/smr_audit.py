@@ -34,7 +34,7 @@ def read_version():
 VERSION = read_version()
 VALID_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
 ZONE_MODELS = {"none", "host-aware", "host-managed"}
-VENDOR_PREFIX = re.compile(r"^(?:WDC|WESTERN DIGITAL|SEAGATE|TOSHIBA|HGST)\s+")
+VENDOR_PREFIX = re.compile(r"^(?:WDC|WESTERN[ _]+DIGITAL|SEAGATE|TOSHIBA|HGST)[\s_]+")
 WORKLOADS = ("nas", "truenas-zfs", "write-heavy", "archive")
 TRUENAS_GUIDANCE = "https://www.truenas.com/docs/scale/gettingstarted/tnhardwareguide/"
 
@@ -73,7 +73,7 @@ def valid_name(name):
 
 
 def is_truenas():
-    """Recognize the TrueNAS version marker on SCALE and CORE."""
+    """Recognize TrueNAS markers or try its local middleware client."""
     try:
         if Path("/etc/version").read_text(encoding="utf-8").strip().lower().startswith("truenas"):
             return True
@@ -81,10 +81,14 @@ def is_truenas():
         pass
     try:
         manifest = json.loads(Path("/data/manifest.json").read_text(encoding="utf-8"))
-        return (isinstance(manifest, dict) and isinstance(manifest.get("version"), str)
-                and "buildtime" in manifest and bool(shutil.which("midclt")))
+        if (isinstance(manifest, dict) and isinstance(manifest.get("version"), str)
+                and "buildtime" in manifest and shutil.which("midclt")):
+            return True
     except (OSError, UnicodeError, ValueError):
-        return False
+        pass
+    # Version marker formats vary across releases. The inventory query will
+    # verify that the local middleware actually responds.
+    return bool(shutil.which("midclt"))
 
 
 def is_zvol_name(name):
@@ -218,7 +222,7 @@ def load_models(root=ROOT):
 
 
 def model_token(model):
-    """Extract the first model token after a recognized vendor prefix."""
+    """Extract the model token after a space- or underscore-separated vendor."""
     normalized = VENDOR_PREFIX.sub("", (model or "").strip().upper())
     return normalized.split()[0] if normalized else ""
 
@@ -340,14 +344,24 @@ def audit_device(name, source, system, models, row=None, zone_probe=False,
                  run=run_command, zone_reader=read_zone, type_reader=device_type,
                  smart_available=True):
     path = "/dev/" + name
-    if smart_available:
+    middleware_model = (row or {}).get("model") if source == "truenas.midclt" else None
+    if isinstance(middleware_model, str) and middleware_model.strip():
+        model = middleware_model
+        serial = (row or {}).get("serial")
+        serial = serial if isinstance(serial, str) and serial.strip() else None
+        smart_evidence = {"source": "smartctl", "status": "not_requested", "exit_status": None}
+        partial = False
+    elif smart_available:
         model, serial, smart_evidence, partial = probe_identity(path, run)
     else:
         model = serial = None
         smart_evidence = {"source": "smartctl", "status": "unavailable", "exit_status": None}
         partial = False
-    model_source = "smartctl" if model else None
-    identity_from_inventory = not model and row and isinstance(row.get("model"), str)
+    model_source = (source if middleware_model and model == middleware_model else
+                    "smartctl" if model else None)
+    identity_from_inventory = bool(
+        row and isinstance(row.get("model"), str) and row["model"].strip()
+        and (not model or smart_evidence["status"] == "not_requested"))
     if row:
         model = model or (row.get("model") if isinstance(row.get("model"), str) else None)
         serial = serial or (row.get("serial") if isinstance(row.get("serial"), str) else None)
@@ -377,7 +391,7 @@ def audit_device(name, source, system, models, row=None, zone_probe=False,
         if info_status != "ok":
             partial = True
             warnings.append("diskutil device information unavailable")
-    if smart_evidence["status"] != "ok":
+    if smart_evidence["status"] not in {"ok", "not_requested"}:
         warnings.append("SMART identity collection " + smart_evidence["status"])
     if zone_probe:
         report = probe_zones(path, run)
@@ -584,7 +598,46 @@ def format_capacity(size):
     return "{} B".format(size)
 
 
+def render_truenas_text(records, workload, verbose=False):
+    """Show middleware inventory and recording guidance in one table."""
+    headers = ("DEVICE", "TYPE", "MODEL", "SIZE", "POOL", "RECORDING", "GUIDANCE")
+    rows = []
+    for item in records:
+        assessment = item.get("nas_assessment")
+        guidance = (assessment["status"].replace("_", " ").upper()
+                    if assessment else item["verdict"])
+        rows.append((safe_display(item["device"]), safe_display(item["device_type"]),
+                     safe_display(item.get("model")), format_capacity(item.get("size_bytes")),
+                     safe_display(item["pool"]) if item.get("pool") else "-",
+                     "N/A" if item.get("recording_applicability") == "not_applicable"
+                     else item["recording_technology"].upper(), safe_display(guidance)))
+    widths = [max(len(row[i]) for row in [headers] + rows) for i in range(len(headers))]
+    def line(row):
+        return "  ".join(value.ljust(widths[i]) for i, value in enumerate(row)).rstrip()
+    print("Source: TrueNAS middleware")
+    print(line(headers))
+    print("  ".join("-" * width for width in widths))
+    for row in rows:
+        print(line(row))
+    for item in records:
+        assessment = item.get("nas_assessment")
+        if verbose and assessment:
+            print("{}: {}".format(safe_display(item["device"]), assessment["reason"]))
+        if verbose:
+            for evidence in item["evidence"]:
+                if evidence.get("source") == "model_specification":
+                    print("{} specification: {}".format(
+                        safe_display(item["device"]), safe_display(evidence.get("url"))))
+        if item["warnings"]:
+            print("{}: {}".format(safe_display(item["device"]),
+                                  "; ".join(safe_display(w) for w in item["warnings"])))
+    print_summary(records, workload)
+
+
 def render_text(records, workload=None, verbose=False):
+    if records and all(item["discovery_source"] == "truenas.midclt" for item in records):
+        render_truenas_text(records, workload, verbose)
+        return
     print("{:<10} {:<15} {:<34} {:<14} {}".format("DEVICE", "TYPE", "MODEL", "RECORDING", "GUIDANCE"))
     for item in records:
         recording = item["recording_technology"].upper()
@@ -619,6 +672,10 @@ def render_text(records, workload=None, verbose=False):
             for evidence in item["evidence"]:
                 if evidence.get("source") == "model_specification":
                     print("  Specification: " + safe_display(evidence.get("url")))
+    print_summary(records, workload)
+
+
+def print_summary(records, workload):
     counts = Counter(item.get("recording_applicability") for item in records)
     technologies = Counter(item["recording_technology"] for item in records
                            if item.get("recording_applicability") != "not_applicable")
@@ -694,6 +751,11 @@ def main(argv=None):
         if args.json:
             print(json.dumps(records, indent=2, ensure_ascii=True))
         else:
+            if source != "truenas.midclt" and any(
+                    not record.get("model") for record in records):
+                print("Warning: Some disk identities are unavailable. On TrueNAS, try "
+                      "sudo ./smr-audit.sh --midclt. On other systems, check smartctl permissions.",
+                      file=sys.stderr)
             render_text(records, workload, args.verbose)
         return 1 if partial else 0
     except AuditError as exc:
